@@ -9,7 +9,8 @@
 - 路线档案 `trail_routes`，字段为 `name`（堤线名称）、`checkpoint`（扫码检查点）、`max_leads`（每潮窗带队名额）、`active`（开放排班）。模型约束位于 `backend/domain/trail_routes_model.py`，规则位于 `trail_routes_service.py`。
 - 潮窗日历 `patrol_windows`，字段为 `route`（路线）、`opens`（签到起点 UTC+8）、`closes`（签到截止 UTC+8）、`opening_minute`（日内相位分钟）、`minutes`（窗口时长）、`phase`（日历相位）、`tag`（来源凭证）。模型约束位于 `backend/domain/patrol_windows_model.py`，规则位于 `patrol_windows_service.py`。
 - 路线限制 `trail_notices`，字段为 `route`（路线）、`begins`（封闭开始 UTC+8）、`until`（封闭结束 UTC+8）、`reason`（封闭缘由）、`status`（限制状态）。模型约束位于 `backend/domain/trail_notices_model.py`，规则位于 `trail_notices_service.py`。
-- 带队与签到 `lead_shifts`，字段为 `window`（关联潮窗）、`lead`（带队员）、`contact`（队内联络号）、`on_site`（到场时间 UTC+8）、`checkpoint`（签到检查点）、`state`（交接状态）。模型约束位于 `backend/domain/lead_shifts_model.py`，规则位于 `lead_shifts_service.py`。
+- 带队与签到 `lead_shifts`，字段为 `window`（关联潮窗）、`lead`（带队员）、`contact`（队内联络号）、`on_site`（到场时间 UTC+8）、`checkpoint`（签到检查点）、`confirmed_voucher`（认入的断网补传单）、`state`（交接状态）。模型约束位于 `backend/domain/lead_shifts_model.py`，规则位于 `lead_shifts_service.py`。
+- 断网补传单 `checkin_vouchers`，字段为 `shift`（关联领班班次）、`checkpoint`（断网扫码检查点）、`scanned_at`（断网扫码时刻 UTC+8）、`source`（补传手机）、`state`（待复核/已认到场/仅作凭证）。每张待核单匹配同路已签回班次中圆周距离最近的扫码时刻，离样本越远越先核，无样本也可确认。模型约束位于 `backend/domain/checkin_vouchers_model.py`，规则位于 `checkin_vouchers_service.py`。
 
 团队为模拟的8 人联络组，负责跑团沿堤路段的志愿巡查。
 
@@ -55,8 +56,11 @@ Compose 运行 Nginx、Python FastAPI、独立 Redis 消费进程、SQL 数据�
 | 潮窗日历 | `/patrol_windows` /patrol_windows/register-window，/patrol_windows/compare-phase | `frontend/src/pages/patrol_windows.js` |
 | 路线限制 | `/trail_notices` /trail_notices/post-closure，/trail_notices/lift-closure | `frontend/src/pages/trail_notices.js` |
 | 带队与签到 | `/lead_shifts` /lead_shifts/assign-lead，/lead_shifts/check-in，/lead_shifts/hand-back | `frontend/src/pages/lead_shifts.js` |
+| 断网补传单 | `/checkin_vouchers` /checkin_vouchers/submit-voucher，/checkin_vouchers/confirm-voucher | `frontend/src/pages/lead_shifts.js` |
 
 SQL 实体与约束在 `backend/domain` 下维护。前端使用原生 ES modules。核心算子为 周期正余弦距离。圆周距离为将开始分钟映射到单位圆后的欧氏弦长，再加绝对窗口时长差/180。仅比较同线路、同相位、已发生在目标潮窗之前的日历样本。
+
+断网补传单复核使用同一圆周算子的分钟形态：把断网扫码时刻与同路线已签到/已交回班次的到场时刻都映射到日内分钟，取绕午夜最短分钟差作为圆周间隔，间隔越大越优先复核；没有同路样本时该单排在末位但仍可确认。补传单重试按编号幂等收单，确认重试原样返回已认单；确认通过原签到校验（检查点、跨日潮窗、路线封闭）后才把班次记为已签到，同班次其余待核单转为仅作凭证，现场已签到班次的新补传单也只留作凭证。
 
 日期和点位为虚拟演练数据。UTC+8 日历用于跨午夜排班和历史相似性，不读取实测潮高，也不作可通行性判断。签到允许录入演练时钟以重放流程。
 
